@@ -1,34 +1,34 @@
 #include "DirectXCommon.h"
-#include<cassert>
+#include <cassert>
+#include <format>
+#include <string>
 
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 
 using namespace Microsoft::WRL;
 
-void DirectXCommon::Initialize()
+// main.cppにある関数の宣言
+Microsoft::WRL::ComPtr<ID3D12Resource> CreateDepthStencilTextureResource(
+	const Microsoft::WRL::ComPtr<ID3D12Device>& device,
+	int32_t width,
+	int32_t height
+);
+
+Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreatDescriptoHeap(
+	const Microsoft::WRL::ComPtr<ID3D12Device>& device,
+	D3D12_DESCRIPTOR_HEAP_TYPE heapType,
+	UINT numDescriptors,
+	bool shaderVisible
+);
+
+// main.cppにLog関数が定義されている場合
+void Log(const std::string& message);
+
+void DirectXCommon::Initialize(WinApp* winApp)
 {
 	assert(winApp);
 	this->winApp = winApp;
-
-
-	void DirectXCommon::ImGuiInitialize()
-	{
-		//ImGuiの初期化
-
-#ifdef  USE_IMGUI
-		IMGUI_CHECKVERSION();
-		ImGui::CreateContext();
-		ImGui::StyleColorsDark();
-		ImGui_ImplWin32_Init(winApp->GetHwnd);
-		ImGui_ImplDX12_Init(device.Get(), swapChainDesc.BufferCount, rtvDesc.Format, srvDescriptorHeap.Get(), srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart());
-		ImGuiIO& io = ImGui::GetIO();
-		io.Fonts->Build();
-#endif
-
-
-	}
-
 
 }
 
@@ -205,5 +205,22 @@ void DirectXCommon::DxcCompilerCreate()
 	Microsoft::WRL::ComPtr<IDxcIncludeHandler> includeHandler = nullptr;
 	hr = dxcUtils->CreateDefaultIncludeHandler(&includeHandler);
 	assert(SUCCEEDED(hr));
+
+}
+
+void DirectXCommon::ImGuiInitialize()
+{
+	//ImGuiの初期化
+
+#ifdef  USE_IMGUI
+	IMGUI_CHECKVERSION();
+	ImGui::CreateContext();
+	ImGui::StyleColorsDark();
+	ImGui_ImplWin32_Init(winApp->GetHwnd);
+	ImGui_ImplDX12_Init(device.Get(), swapChainDesc.BufferCount, rtvDesc.Format, srvDescriptorHeap.Get(), srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart());
+	ImGuiIO& io = ImGui::GetIO();
+	io.Fonts->Build();
+#endif
+
 
 }

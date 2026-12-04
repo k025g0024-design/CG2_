@@ -1,39 +1,45 @@
 #pragma once
+#include <cstdint>
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl.h>
 #include <dxcapi.h>
 #include "WinApp.h"
 
-
 class DirectXCommon
 {
 public:
-	void Initialize();
-	void DeviceCreate();
-	void CommandInitialize();
-	void CreateSwapChain();
-	void DepthBufferCreation();
-	void CreateDescriptorHeaps();
-	void RTVInitializ();
-	void DepthStencilViewInitializ();
-	void FenceInitializ();
-	void Viewport();
-	void ScissorRect();
-	void DxcCompilerCreate();
-	void ImGuiInitialize();
+    // WinAppを受け取る
+    void Initialize(WinApp* winApp);
 
-	//std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2>SwapChainResources;
+    D3D12_CPU_DESCRIPTOR_HANDLE GetSRVCPUDescriptorHandle(uint32_t index);
+    D3D12_GPU_DESCRIPTOR_HANDLE GetSRVGPUDescriptorHandle(uint32_t index);
+
+    void DeviceCreate();
+    void CommandInitialize();
+    void CreateSwapChain();
+    void DepthBufferCreation();
+    void CreateDescriptorHeaps();
+    void RTVInitializ();
+    void DepthStencilViewInitializ();
+    void FenceInitializ();
+    void Viewport();
+    void ScissorRect();
+    void DxcCompilerCreate();
+    void ImGuiInitialize();
 
 private:
-	// HRESULT
-	HRESULT hr{};
+    // HRESULT
+    HRESULT hr{};
 
-	// DXGI関連
-	Microsoft::WRL::ComPtr<IDXGIFactory7> dxgiFactory;
-	Microsoft::WRL::ComPtr<ID3D12Device>device;
-	Microsoft::WRL::ComPtr<IDXGIFactory7>dxgiFactory;
-	WinApp* winApp = nullptr;
+    //uint64_t fenceValue = 0;
+
+    // DXGI関連
+    Microsoft::WRL::ComPtr<IDXGIFactory7> dxgiFactory;
+    Microsoft::WRL::ComPtr<IDXGIAdapter4> useAdapter;
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
+
+    WinApp* winApp = nullptr;
 
     // コマンド関連
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue;
@@ -71,4 +77,3 @@ private:
     Microsoft::WRL::ComPtr<IDxcCompiler3> dxcCompiler;
     Microsoft::WRL::ComPtr<IDxcIncludeHandler> includeHandler;
 };
-
