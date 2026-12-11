@@ -91,4 +91,10 @@ private:
     Microsoft::WRL::ComPtr<IDxcUtils> dxcUtils;
     Microsoft::WRL::ComPtr<IDxcCompiler3> dxcCompiler;
     Microsoft::WRL::ComPtr<IDxcIncludeHandler> includeHandler;
+
+    //フェンス値
+    UINT64 fenceVal = 0;
+
+    HANDLE fenceEvent = nullptr;
+
 };
