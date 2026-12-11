@@ -28,18 +28,20 @@ public:
     void DxcCompilerCreate();
     void ImGuiInitialize();
 
+
+    ID3D12Device* GetDevice() const { return device.Get(); }
+    ID3D12GraphicsCommandList* GetCommandList() const { return commandList.Get(); }
 private:
     // HRESULT
     HRESULT hr{};
 
-    //uint64_t fenceValue = 0;
+    WinApp* winApp = nullptr;
 
     // DXGI関連
     Microsoft::WRL::ComPtr<IDXGIFactory7> dxgiFactory;
     Microsoft::WRL::ComPtr<IDXGIAdapter4> useAdapter;
     Microsoft::WRL::ComPtr<ID3D12Device> device;
 
-    WinApp* winApp = nullptr;
 
     // コマンド関連
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue;
@@ -63,6 +65,7 @@ private:
 
     // RTV
     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandles[2]{};
 
     // フェンス
     Microsoft::WRL::ComPtr<ID3D12Fence> fence;

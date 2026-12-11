@@ -1,10 +1,20 @@
 #include "DirectXCommon.h"
+#include "StringUtility.h"
+
 #include <cassert>
 #include <format>
 #include <string>
 
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
+
+#ifdef  USE_IMGUI
+#include "externals/imgui/imgui.h"
+#include "externals/imgui/imgui_impl_dx12.h"
+#include"externals/imgui/imgui_impl_win32.h"
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+#endif //  USE_IMGUI
 
 using namespace Microsoft::WRL;
 
@@ -30,60 +40,189 @@ void DirectXCommon::Initialize(WinApp* winApp)
 	assert(winApp);
 	this->winApp = winApp;
 
+#ifdef _DEBUG
+	Microsoft::WRL::ComPtr<ID3D12Debug1> debugController = nullptr;
+
+	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
+	{
+		debugController->EnableDebugLayer();
+		debugController->SetEnableGPUBasedValidation(TRUE);
+	}
+#endif // DEBUG
+
+	// DXGIファクトリの生成
+	hr = CreateDXGIFactory(IID_PPV_ARGS(&dxgiFactory));
+	assert(SUCCEEDED(hr));
+
+	// デバイス生成
+	DeviceCreate();
+
+	// コマンド関連の生成
+	CommandInitialize();
+
+	// スワップチェーンの生成
+	CreateSwapChain();
+
+	// スワップチェーンのリソース取得
+	for (UINT i = 0; i < 2; i++)
+	{
+		hr = swapChain->GetBuffer(i, IID_PPV_ARGS(&swapChaiResources[i]));
+		assert(SUCCEEDED(hr));
+	}
+
+	// 深度バッファの生成
+	DepthBufferCreation();
+
+	// ディスクリプタヒープの生成
+	CreateDescriptorHeaps();
+
+	// RTVの初期化
+	RTVInitializ();
+
+	// DSVの初期化
+	DepthStencilViewInitializ();
+
+	// フェンスの生成
+	FenceInitializ();
+
+	// ビューポート
+	Viewport();
+
+	// シザー矩形
+	ScissorRect();
+
+	// DXCコンパイラ
+	DxcCompilerCreate();
+
+	// ImGui
+	ImGuiInitialize();
+
 }
 
 void DirectXCommon::DeviceCreate()
 {
-	//デバイス生成
-
-	Microsoft::WRL::ComPtr<ID3D12Device> device = nullptr;
-	D3D_FEATURE_LEVEL featureLevels[] =
+	// アダプターの列挙
+	for (UINT i = 0;
+		dxgiFactory->EnumAdapterByGpuPreference(
+			i,
+			DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+			IID_PPV_ARGS(&useAdapter)) != DXGI_ERROR_NOT_FOUND;
+			++i)
 	{
-D3D_FEATURE_LEVEL_12_2,D3D_FEATURE_LEVEL_12_1,D3D_FEATURE_LEVEL_12_0
-	};
+		DXGI_ADAPTER_DESC3 adapterDesc{};
 
-	const char* featureLevelsStrings[] = { "12.2","12.1","12.0" };
-	for (size_t i = 0; i < _countof(featureLevels); ++i)
-	{
-		hr = D3D12CreateDevice(useAdapter.Get(), featureLevels[i], IID_PPV_ARGS(&device));
-		if (SUCCEEDED(hr))
+		hr = useAdapter->GetDesc3(&adapterDesc);
+		assert(SUCCEEDED(hr));
+
+		if (!(adapterDesc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE))
 		{
-			Log(std::format("FeatureLevel:{}\n", featureLevelsStrings[i]));
+			Log(StringUtility::ConvertString(adapterDesc.Description));
 			break;
-
 		}
 
+		useAdapter.Reset();
 	}
+
+	assert(useAdapter != nullptr);
+
+	// デバイス生成
+	D3D_FEATURE_LEVEL featureLevels[] =
+	{
+		D3D_FEATURE_LEVEL_12_2,
+		D3D_FEATURE_LEVEL_12_1,
+		D3D_FEATURE_LEVEL_12_0
+	};
+
+	const char* featureLevelsStrings[] =
+	{
+		"12.2",
+		"12.1",
+		"12.0"
+	};
+
+	for (size_t i = 0; i < _countof(featureLevels); ++i)
+	{
+		hr = D3D12CreateDevice(
+			useAdapter.Get(),
+			featureLevels[i],
+			IID_PPV_ARGS(&device)
+		);
+
+		if (SUCCEEDED(hr))
+		{
+			Log(std::format(
+				"FeatureLevel:{}\n",
+				featureLevelsStrings[i]
+			));
+			break;
+		}
+	}
+
 	assert(device != nullptr);
+
 	Log("Complete create D3D12Device!!!\n");
+#ifdef _DEBUG
+	Microsoft::WRL::ComPtr <ID3D12InfoQueue> infoQueue = nullptr;
+	if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&infoQueue))))
+	{
+		//やばいエラーじ、に止まる
+		infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, true);
+		//エラーじ、に止まる
+		infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, true);
+		//警告時に止まる
+		infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_WARNING, true);
+
+		//制御するメッセージのID
+		D3D12_MESSAGE_ID denyIds[] =
+		{
+		 D3D12_MESSAGE_ID_RESOURCE_BARRIER_MISMATCHING_COMMAND_LIST_TYPE
+
+		};
+		//制御するレベル
+		D3D12_MESSAGE_SEVERITY severities[] = { D3D12_MESSAGE_SEVERITY_INFO };
+		D3D12_INFO_QUEUE_FILTER filter{};
+		filter.DenyList.NumIDs = _countof(denyIds);
+		filter.DenyList.pIDList = denyIds;
+		filter.DenyList.NumSeverities = _countof(severities);
+		filter.DenyList.pSeverityList = severities;
+		//指定したメッセの表示を抑制する
+		infoQueue->PushStorageFilter(&filter);
+	}
+#endif
 }
 
 void DirectXCommon::CommandInitialize()
 {
-	// コマンド関連の生成
-
-	Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue = nullptr;
+	// コマンドキューの生成
 	D3D12_COMMAND_QUEUE_DESC commandQueueDesc{};
-	hr = device->CreateCommandQueue(&commandQueueDesc,
-		IID_PPV_ARGS(&commandQueue));
+
+	hr = device->CreateCommandQueue(
+		&commandQueueDesc,
+		IID_PPV_ARGS(&commandQueue)
+	);
 	assert(SUCCEEDED(hr));
-	//コマンドアロケーターを生成する
-	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> commandAllocator = nullptr;
-	hr = device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&commandAllocator));
+
+	// コマンドアロケーターの生成
+	hr = device->CreateCommandAllocator(
+		D3D12_COMMAND_LIST_TYPE_DIRECT,
+		IID_PPV_ARGS(&commandAllocator)
+	);
 	assert(SUCCEEDED(hr));
-	//コマンドリストを生成する
-	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList = nullptr;
-	hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, commandAllocator.Get(), nullptr,
-		IID_PPV_ARGS(&commandList));
+
+	// コマンドリストの生成
+	hr = device->CreateCommandList(
+		0,
+		D3D12_COMMAND_LIST_TYPE_DIRECT,
+		commandAllocator.Get(),
+		nullptr,
+		IID_PPV_ARGS(&commandList)
+	);
 	assert(SUCCEEDED(hr));
 }
 
 void DirectXCommon::CreateSwapChain()
 {
 	// スワップチェーンの生成
-
-	Microsoft::WRL::ComPtr<IDXGISwapChain4> swapChain = nullptr;
-	DXGI_SWAP_CHAIN_DESC1 swapChainDesc{};
 	swapChainDesc.Width = WinApp::kClientWidth;
 	swapChainDesc.Height = WinApp::kClientHeight;
 	swapChainDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -91,8 +230,21 @@ void DirectXCommon::CreateSwapChain()
 	swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	swapChainDesc.BufferCount = 2;
 	swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	//コマンドキュー、ウィンドウハンドル、設定を渡して生成する
-	hr = dxgiFactory->CreateSwapChainForHwnd(commandQueue.Get(), winApp->GetHwnd(), &swapChainDesc, nullptr, nullptr, reinterpret_cast<IDXGISwapChain1**>(swapChain.GetAddressOf()));
+
+	Microsoft::WRL::ComPtr<IDXGISwapChain1> tempSwapChain;
+
+	hr = dxgiFactory->CreateSwapChainForHwnd(
+		commandQueue.Get(),
+		winApp->GetHwnd(),
+		&swapChainDesc,
+		nullptr,
+		nullptr,
+		&tempSwapChain
+	);
+
+	assert(SUCCEEDED(hr));
+
+	hr = tempSwapChain.As(&swapChain);
 	assert(SUCCEEDED(hr));
 }
 
@@ -100,23 +252,36 @@ void DirectXCommon::CreateSwapChain()
 
 void DirectXCommon::DepthBufferCreation()
 {
-
-	// 深度バッファの生成
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> depthStencilResource = CreateDepthStencilTextureResource(device.Get(), WinApp::kClientWidth, WinApp::kClientHeight);
-
+	depthStencilResource =
+		CreateDepthStencilTextureResource(
+			device,
+			WinApp::kClientWidth,
+			WinApp::kClientHeight
+		);
 }
 
 void DirectXCommon::CreateDescriptorHeaps()
 {
-	// 各種でスクリプタヒープの生成
+	rtvDescriptorHeap = CreatDescriptoHeap(
+		device,
+		D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+		2,
+		false
+	);
 
-//ディスクリプタヒープの生成
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvDescriptorHeap = CreatDescriptoHeap(device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, false);
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvDescriptorHeap = CreatDescriptoHeap(device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 128, true);
-	//DSV用のヒープ
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvDescriptorHeap = CreatDescriptoHeap(device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
+	srvDescriptorHeap = CreatDescriptoHeap(
+		device,
+		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+		128,
+		true
+	);
 
+	dsvDescriptorHeap = CreatDescriptoHeap(
+		device,
+		D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+		1,
+		false
+	);
 }
 
 void DirectXCommon::RTVInitializ()
@@ -125,11 +290,10 @@ void DirectXCommon::RTVInitializ()
 	// レンダーターゲットビューの初期化
 
 	//RTVの設定
-	D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
 	rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 	rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvStartHandle = rtvDescriptorHeap->GetCPUDescriptorHandleForHeapStart();
-	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandles[2]{};
+
 	rtvHandles[0] = rtvStartHandle;
 	device->CreateRenderTargetView(swapChaiResources[0].Get(), &rtvDesc, rtvHandles[0]);
 	rtvHandles[1].ptr = rtvHandles[0].ptr + device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -156,11 +320,14 @@ void DirectXCommon::DepthStencilViewInitializ()
 void DirectXCommon::FenceInitializ()
 {
 	// フェンスの生成
+	fenceValue = 0;
 
-	//初期値でFence作成
-	Microsoft::WRL::ComPtr<ID3D12Fence> fence = nullptr;
-	uint16_t fenceValue = 0;
-	hr = device->CreateFence(fenceValue, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence));
+	hr = device->CreateFence(
+		fenceValue,
+		D3D12_FENCE_FLAG_NONE,
+		IID_PPV_ARGS(&fence)
+	);
+
 	assert(SUCCEEDED(hr));
 
 }
@@ -168,7 +335,6 @@ void DirectXCommon::FenceInitializ()
 void DirectXCommon::Viewport()
 {
 	//ビューポート
-	D3D12_VIEWPORT viewport{};
 	viewport.Width = WinApp::kClientWidth;
 	viewport.Height = WinApp::kClientHeight;
 	viewport.TopLeftX = 0;
@@ -180,7 +346,7 @@ void DirectXCommon::Viewport()
 void DirectXCommon::ScissorRect()
 {
 	//シザー短形
-	D3D12_RECT scissorRect{};
+	//D3D12_RECT scissorRect{};
 
 	scissorRect.left = 0;
 	scissorRect.right = WinApp::kClientWidth;
@@ -191,19 +357,21 @@ void DirectXCommon::ScissorRect()
 
 void DirectXCommon::DxcCompilerCreate()
 {
-	// DCXコンパイラの生成
-
-	//dxcCompilerの初期化
-	Microsoft::WRL::ComPtr<IDxcUtils> dxcUtils = nullptr;
-	hr = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&dxcUtils));
-	assert(SUCCEEDED(hr));
-	Microsoft::WRL::ComPtr<IDxcCompiler3> dxcCompiler = nullptr;
-	hr = DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&dxcCompiler));
+	hr = DxcCreateInstance(
+		CLSID_DxcUtils,
+		IID_PPV_ARGS(&dxcUtils)
+	);
 	assert(SUCCEEDED(hr));
 
-	//現時点でincludeはしないが、includeに対応するための設定を行っておく
-	Microsoft::WRL::ComPtr<IDxcIncludeHandler> includeHandler = nullptr;
-	hr = dxcUtils->CreateDefaultIncludeHandler(&includeHandler);
+	hr = DxcCreateInstance(
+		CLSID_DxcCompiler,
+		IID_PPV_ARGS(&dxcCompiler)
+	);
+	assert(SUCCEEDED(hr));
+
+	hr = dxcUtils->CreateDefaultIncludeHandler(
+		&includeHandler
+	);
 	assert(SUCCEEDED(hr));
 
 }
@@ -211,16 +379,53 @@ void DirectXCommon::DxcCompilerCreate()
 void DirectXCommon::ImGuiInitialize()
 {
 	//ImGuiの初期化
+#ifdef USE_IMGUI
 
-#ifdef  USE_IMGUI
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	ImGui::StyleColorsDark();
-	ImGui_ImplWin32_Init(winApp->GetHwnd);
-	ImGui_ImplDX12_Init(device.Get(), swapChainDesc.BufferCount, rtvDesc.Format, srvDescriptorHeap.Get(), srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart());
+
+	ImGui_ImplWin32_Init(winApp->GetHwnd());
+
+	ImGui_ImplDX12_Init(
+		device.Get(),
+		swapChainDesc.BufferCount,
+		rtvDesc.Format,
+		srvDescriptorHeap.Get(),
+		srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
+		srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart()
+	);
+
 	ImGuiIO& io = ImGui::GetIO();
 	io.Fonts->Build();
+
 #endif
+}
 
+D3D12_CPU_DESCRIPTOR_HANDLE
+DirectXCommon::GetSRVCPUDescriptorHandle(uint32_t index)
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE handle =
+		srvDescriptorHeap->GetCPUDescriptorHandleForHeapStart();
 
+	handle.ptr +=
+		device->GetDescriptorHandleIncrementSize(
+			D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
+		) * index;
+
+	return handle;
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE
+DirectXCommon::GetSRVGPUDescriptorHandle(uint32_t index)
+{
+	D3D12_GPU_DESCRIPTOR_HANDLE handle =
+		srvDescriptorHeap->GetGPUDescriptorHandleForHeapStart();
+
+	handle.ptr +=
+		device->GetDescriptorHandleIncrementSize(
+			D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
+		) * index;
+
+	return handle;
 }
