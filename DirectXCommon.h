@@ -28,6 +28,9 @@ public:
     void DxcCompilerCreate();
     void ImGuiInitialize();
 
+    void PreDraw();
+    void PostDraw();
+
 
     ID3D12Device* GetDevice() const { return device.Get(); }
     ID3D12GraphicsCommandList* GetCommandList() const { return commandList.Get(); }

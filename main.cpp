@@ -1376,13 +1376,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int)
 
 			materialData->color = color;
 
+			dxCommon->PreDraw();
+
 #ifdef  USE_IMGUI
 			ImGui::Render();
 
 #endif
 			//Transitionの設定
 			//これから書き込むバッグバッファのインデックスを取得
-			//UINT backBufferIndex = swapChain->GetCurrentBackBufferIndex();
 			D3D12_RESOURCE_BARRIER barrier{};
 			barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 			barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;

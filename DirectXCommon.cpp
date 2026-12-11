@@ -376,6 +376,25 @@ void DirectXCommon::DxcCompilerCreate()
 
 }
 
+void DirectXCommon::PreDraw()
+{
+	    // ① バックバッファの番号取得
+	UINT backBufferIndex = swapChain->GetCurrentBackBufferIndex();
+
+		// ② リソースバリアで書き込み可能に変更(PRESENT → RENDER_TARGET)
+		// ③ 描画先のRTVとDSVを指定する
+		// ④ 画面全体の色をクリア
+		// ⑤ 画面全体の深度をクリア
+		// ⑥ SRV用のディスクリプタヒープを指定する
+		// ⑦ ビューポート領域の設定
+		// ⑧ シザー矩形の設定
+}
+
+void DirectXCommon::PreDraw()
+{
+
+}
+
 void DirectXCommon::ImGuiInitialize()
 {
 	//ImGuiの初期化
