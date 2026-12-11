@@ -5,6 +5,7 @@
 #include <wrl.h>
 #include <dxcapi.h>
 #include "WinApp.h"
+#include <array>
 
 class DirectXCommon
 {
@@ -15,12 +16,15 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE GetSRVCPUDescriptorHandle(uint32_t index);
     D3D12_GPU_DESCRIPTOR_HANDLE GetSRVGPUDescriptorHandle(uint32_t index);
 
+    ID3D12Device* GetDevice() const { return device.Get(); }
+    ID3D12GraphicsCommandList* GetCommandList() const { return commandList.Get(); }
+
     void DeviceCreate();
     void CommandInitialize();
     void CreateSwapChain();
     void DepthBufferCreation();
     void CreateDescriptorHeaps();
-    void RTVInitializ();
+    void RTVInitialize();
     void DepthStencilViewInitializ();
     void FenceInitializ();
     void Viewport();
@@ -32,9 +36,14 @@ public:
     void PostDraw();
 
 
-    ID3D12Device* GetDevice() const { return device.Get(); }
-    ID3D12GraphicsCommandList* GetCommandList() const { return commandList.Get(); }
+
 private:
+
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(
+        D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
+    Microsoft::WRL::ComPtr<ID3D12Resource> CreateDepthStencilTextureResource(
+        int32_t width, int32_t height);
+
     // HRESULT
     HRESULT hr{};
 
@@ -56,7 +65,7 @@ private:
     DXGI_SWAP_CHAIN_DESC1 swapChainDesc{};
 
     // スワップチェーンのリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource> swapChaiResources[2];
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2>swapChaiResources;
 
     // 深度バッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> depthStencilResource;

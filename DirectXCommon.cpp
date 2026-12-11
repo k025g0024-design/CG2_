@@ -1,5 +1,6 @@
 #include "DirectXCommon.h"
 #include "StringUtility.h"
+#include "Logger.h"
 
 #include <cassert>
 #include <format>
@@ -25,15 +26,10 @@ Microsoft::WRL::ComPtr<ID3D12Resource> CreateDepthStencilTextureResource(
 	int32_t height
 );
 
-Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreatDescriptoHeap(
-	const Microsoft::WRL::ComPtr<ID3D12Device>& device,
-	D3D12_DESCRIPTOR_HEAP_TYPE heapType,
-	UINT numDescriptors,
-	bool shaderVisible
-);
+
 
 // main.cppにLog関数が定義されている場合
-void Log(const std::string& message);
+void Logger::Log(const std::string& message);
 
 void DirectXCommon::Initialize(WinApp* winApp)
 {
@@ -77,7 +73,7 @@ void DirectXCommon::Initialize(WinApp* winApp)
 	CreateDescriptorHeaps();
 
 	// RTVの初期化
-	RTVInitializ();
+	RTVInitialize();
 
 	// DSVの初期化
 	DepthStencilViewInitializ();
@@ -116,7 +112,7 @@ void DirectXCommon::DeviceCreate()
 
 		if (!(adapterDesc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE))
 		{
-			Log(StringUtility::ConvertString(adapterDesc.Description));
+			Logger::Log(StringUtility::ConvertString(adapterDesc.Description));
 			break;
 		}
 
@@ -150,7 +146,7 @@ void DirectXCommon::DeviceCreate()
 
 		if (SUCCEEDED(hr))
 		{
-			Log(std::format(
+			Logger::Log(std::format(
 				"FeatureLevel:{}\n",
 				featureLevelsStrings[i]
 			));
@@ -160,7 +156,7 @@ void DirectXCommon::DeviceCreate()
 
 	assert(device != nullptr);
 
-	Log("Complete create D3D12Device!!!\n");
+	Logger::Log("Complete create D3D12Device!!!\n");
 #ifdef _DEBUG
 	Microsoft::WRL::ComPtr <ID3D12InfoQueue> infoQueue = nullptr;
 	if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&infoQueue))))
@@ -252,39 +248,32 @@ void DirectXCommon::CreateSwapChain()
 
 void DirectXCommon::DepthBufferCreation()
 {
-	depthStencilResource =
-		CreateDepthStencilTextureResource(
-			device,
-			WinApp::kClientWidth,
-			WinApp::kClientHeight
-		);
+	depthStencilResource = 
+		CreateDepthStencilTextureResource(WinApp::kClientWidth, WinApp::kClientHeight);
 }
 
 void DirectXCommon::CreateDescriptorHeaps()
 {
-	rtvDescriptorHeap = CreatDescriptoHeap(
-		device,
+	rtvDescriptorHeap = CreateDescriptorHeap(
 		D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
 		2,
 		false
 	);
 
-	srvDescriptorHeap = CreatDescriptoHeap(
-		device,
+	srvDescriptorHeap = CreateDescriptorHeap(
 		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
 		128,
 		true
 	);
 
-	dsvDescriptorHeap = CreatDescriptoHeap(
-		device,
+	dsvDescriptorHeap = CreateDescriptorHeap(
 		D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
 		1,
 		false
 	);
 }
 
-void DirectXCommon::RTVInitializ()
+void DirectXCommon::RTVInitialize()
 {
 
 	// レンダーターゲットビューの初期化
@@ -390,10 +379,54 @@ void DirectXCommon::PreDraw()
 		// ⑧ シザー矩形の設定
 }
 
-void DirectXCommon::PreDraw()
+Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> DirectXCommon::CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible)
 {
-
+	Microsoft::WRL::ComPtr <ID3D12DescriptorHeap> descriptorHeap = nullptr;
+		D3D12_DESCRIPTOR_HEAP_DESC descriptorHeapDesc{};
+		descriptorHeapDesc.Type = heapType;
+		descriptorHeapDesc.NumDescriptors = numDescriptors;
+		descriptorHeapDesc.Flags = shaderVisible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+		HRESULT hr = device->CreateDescriptorHeap(&descriptorHeapDesc, IID_PPV_ARGS(&descriptorHeap));
+		return descriptorHeap;
 }
+
+Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateDepthStencilTextureResource(int32_t width, int32_t height)
+{
+		D3D12_RESOURCE_DESC resourceDesc{};
+		resourceDesc.Width = width;
+		resourceDesc.Height = height;
+		resourceDesc.MipLevels = 1;
+		resourceDesc.DepthOrArraySize = 1;
+		resourceDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+		resourceDesc.SampleDesc.Count = 1;
+		resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+		resourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	
+		D3D12_HEAP_PROPERTIES heapProperties{};
+		heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
+	
+		D3D12_CLEAR_VALUE depthClearValue{};
+		depthClearValue.DepthStencil.Depth = 1.0f;
+		depthClearValue.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	
+		Microsoft::WRL::ComPtr <ID3D12Resource> resource = nullptr;
+		HRESULT hr = device->CreateCommittedResource(
+			&heapProperties,
+			D3D12_HEAP_FLAG_NONE,
+			&resourceDesc,
+			D3D12_RESOURCE_STATE_DEPTH_WRITE,
+			&depthClearValue,
+			IID_PPV_ARGS(&resource));
+		assert(SUCCEEDED(hr));
+	
+	
+		return resource;
+}
+
+//void DirectXCommon::PreDraw()
+//{
+//
+//}
 
 void DirectXCommon::ImGuiInitialize()
 {
