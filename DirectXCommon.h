@@ -6,6 +6,8 @@
 #include <dxcapi.h>
 #include "WinApp.h"
 #include <array>
+#include <string>
+#include "externals/DirectXTex/DirectXTex.h"
 
 class DirectXCommon
 {
@@ -16,6 +18,7 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE GetSRVCPUDescriptorHandle(uint32_t index);
     D3D12_GPU_DESCRIPTOR_HANDLE GetSRVGPUDescriptorHandle(uint32_t index);
 
+    //getter
     ID3D12Device* GetDevice() const { return device.Get(); }
     ID3D12GraphicsCommandList* GetCommandList() const { return commandList.Get(); }
 
@@ -35,6 +38,15 @@ public:
     void PreDraw();
     void PostDraw();
 
+    Microsoft::WRL::ComPtr<IDxcBlob>CompileShader(const std::wstring& filePath, const wchar_t* profile);
+    //バッファリソースの生成
+    Microsoft::WRL::ComPtr<ID3D12Resource> CreateBufferResource(size_t sizeInBytes);
+
+    //テクスチャリソースの生成
+    Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata& metadata);
+    //テクスチャリソースのデータ転送
+    void UploadTextureData(const Microsoft::WRL::ComPtr<ID3D12Resource>& texture, const DirectX::ScratchImage& mipImages);
+    DirectX::ScratchImage LoadTexture(const std::string& filePath);
 
 
 private:
@@ -96,5 +108,6 @@ private:
     UINT64 fenceVal = 0;
 
     HANDLE fenceEvent = nullptr;
+
 
 };
